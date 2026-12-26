@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>3D-Druck Service</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="3D-Druck">
+<style>html,body{margin:0;height:100%;background:#14161a}
+body{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);box-sizing:border-box}
+iframe{border:0;width:100%;flex:1;min-height:0}
+#inst{display:flex;gap:10px;align-items:center;padding:10px 12px;background:#20242b;color:#fff;font:14px/1.35 system-ui,sans-serif;border-bottom:1px solid #333a44}
+#inst[hidden]{display:none}#inst span{flex:1}
+#inst button{font:inherit;border:0;border-radius:8px;padding:8px 12px;cursor:pointer}
+#los{background:#ff7a1a;color:#111;font-weight:600}#zu{background:transparent;color:#aab}</style>
+</head><body>
+<div id="inst" hidden><span id="txt"></span><button id="los" type="button" hidden>Installieren</button><button id="zu" type="button" aria-label="Hinweis schließen">✕</button></div>
+<iframe id="app" title="3D-Druck Service" allow="camera; clipboard-write; web-share"></iframe>
+<script>
+var ZIEL = "https://script.google.com/macros/s/AKfycbxABTk2-lOYu9TseEA-gmLQq7PlrLKqdN-8TS3lJ1k2uJ_ZGGwuTMsS_xLjO-sAX8Ka/exec";
+document.getElementById('app').src = ZIEL + location.search;   // Einladungslinks werden weitergereicht
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+// Hinweis "Als App installieren" (nicht, wenn schon installiert oder weggeklickt)
+(function () {
+  var el = function (id) { return document.getElementById(id); };
+  var weg = false; try { weg = !!localStorage.getItem('instWeg'); } catch (e) {}
+  var installiert = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (weg || installiert) return;
+  var ua = navigator.userAgent, frage = null;
+  function zeige(text, knopf) { el('txt').textContent = text; el('los').hidden = !knopf; el('inst').hidden = false; }
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))
+    zeige('Als App speichern: unten oder oben auf „Teilen“ tippen, dann „Zum Home-Bildschirm“.');
+  else if (/Android/.test(ua))
+    zeige('Als App speichern: im Browser-Menü ⋮ auf „App installieren“ tippen.');
+  addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); frage = e; zeige('Hol dir 3D-Druck Service als App.', true);
+  });
+  addEventListener('appinstalled', function () { el('inst').hidden = true; });
+  el('los').onclick = function () { if (frage) { frage.prompt(); frage = null; el('inst').hidden = true; } };
+  el('zu').onclick = function () { el('inst').hidden = true; try { localStorage.setItem('instWeg', '1'); } catch (e) {} };
+})();
+</script>
+</body></html>
