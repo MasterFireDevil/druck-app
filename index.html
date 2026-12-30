@@ -17,10 +17,14 @@ iframe{border:0;width:100%;flex:1;min-height:0}
 #push{display:flex;gap:10px;align-items:center;padding:10px 12px;background:#20242b;color:#fff;font:14px/1.35 system-ui,sans-serif;border-bottom:1px solid #333a44}
 #push[hidden]{display:none}#push span{flex:1}#push button{font:inherit;border:0;border-radius:8px;padding:8px 12px;cursor:pointer}
 #inst button{font:inherit;border:0;border-radius:8px;padding:8px 12px;cursor:pointer}
+#sperre{position:fixed;inset:0;z-index:5;background:#14161a;color:#fff;font:16px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+#sperre[hidden]{display:none}#sperre button{font:inherit;border:0;border-radius:12px;padding:14px 20px;cursor:pointer;min-width:230px}
+#sok{background:#ff7a1a;color:#111;font-weight:600}#snein{background:transparent;color:#aab}
 #los,#an{background:#ff7a1a;color:#111;font-weight:600}#zu,#nein{background:transparent;color:#aab}</style>
 </head><body>
 <div id="inst" hidden><span id="txt"></span><button id="los" type="button" hidden>Installieren</button><button id="zu" type="button" aria-label="Hinweis schließen">✕</button></div>
 <div id="push" hidden><span id="ptxt">Bescheid bekommen, wenn sich etwas tut?</span><button id="an" type="button">Benachrichtigen</button><button id="nein" type="button" aria-label="Hinweis schließen">✕</button></div>
+<div id="sperre" hidden role="dialog" aria-modal="true"><p id="stxt"></p><button id="sok" type="button"></button><button id="snein" type="button"></button></div>
 <iframe id="app" title="3D-Druck Service" allow="camera; clipboard-write; web-share"></iframe>
 <script>
 var ZIEL = "https://script.google.com/macros/s/AKfycbxABTk2-lOYu9TseEA-gmLQq7PlrLKqdN-8TS3lJ1k2uJ_ZGGwuTMsS_xLjO-sAX8Ka/exec";
@@ -30,9 +34,68 @@ addEventListener('message', function (e) {
   if (!/^https:\/\/[a-z0-9-]*script\.googleusercontent\.com$/.test(e.origin) || !e.data) return;
   try {
     if (e.data.typ === 'merk-setzen') { if (e.data.wert) localStorage.setItem('merk', String(e.data.wert)); else localStorage.removeItem('merk'); }
-    if (e.data.typ === 'merk-holen') e.source.postMessage({ typ: 'merk', wert: localStorage.getItem('merk') || '' }, e.origin);
+    if (e.data.typ === 'merk-holen') {
+      if (!localStorage.getItem('sperre') || !localStorage.getItem('merk')) e.source.postMessage({ typ: 'merk', wert: localStorage.getItem('merk') || '' }, e.origin);
+      else { e.source.postMessage({ typ: 'merk-warte' }, e.origin); window.entsperren(e.source, e.origin); }
+    }
   } catch (x) {}
 });
+// Fingerabdruck / Face ID: eine Sperre auf diesem Gerät vor der gemerkten Anmeldung.
+// Die Prüfung macht das Handy selbst; biometrische Daten sieht die App nie.
+(function () {
+  var el = function (id) { return document.getElementById(id); };
+  var holen = function (k) { try { return localStorage.getItem(k) || ''; } catch (x) { return ''; } };
+  var b64 = function (buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); };
+  var bytes = function (t) { return Uint8Array.from(atob(t), function (c) { return c.charCodeAt(0); }); };
+  var zufall = function (n) { return crypto.getRandomValues(new Uint8Array(n)); };
+  function moeglich() {
+    if (!window.PublicKeyCredential || !navigator.credentials) return Promise.resolve(false);
+    return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(function () { return false; });
+  }
+  // true nur, wenn das Gerät den Menschen wirklich geprüft hat
+  function pruefen() {
+    return navigator.credentials.get({ publicKey: { challenge: zufall(32), userVerification: 'required', timeout: 60000,
+      allowCredentials: [{ type: 'public-key', id: bytes(holen('sperre')) }] } }).then(function (a) {
+      if (!(new Uint8Array(a.response.authenticatorData)[32] & 4)) throw new Error('nicht geprüft');
+    });
+  }
+  function einrichten() {
+    return navigator.credentials.create({ publicKey: { challenge: zufall(32), rp: { name: '3D-Druck Service' },
+      user: { id: zufall(16), name: '3D-Druck Service', displayName: '3D-Druck Service' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], timeout: 60000,
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' } } })
+      .then(function (c) { localStorage.setItem('sperre', b64(c.rawId)); });
+  }
+  function fenster(text, knopf, nein, los, abbruch) {
+    el('stxt').textContent = text; el('sok').textContent = knopf; el('snein').textContent = nein; el('sperre').hidden = false;
+    el('sok').onclick = function () {
+      los().then(function () { el('sperre').hidden = true; }).catch(function () { el('stxt').textContent = 'Das hat nicht geklappt. Versuch es noch einmal.'; });
+    };
+    el('snein').onclick = function () { el('sperre').hidden = true; abbruch(); };
+  }
+  window.entsperren = function (frager, herkunft) {
+    var gib = function (wert) { frager.postMessage({ typ: 'merk', wert: wert }, herkunft); };
+    var los = function () { return pruefen().then(function () { gib(holen('merk')); }); };
+    // Ohne Entsperren bleibt nur die Anmeldung mit Passwort
+    fenster('Deine Anmeldung ist geschützt.', 'Entsperren', 'Mit Passwort anmelden', los, function () { gib(''); });
+    los().then(function () { el('sperre').hidden = true; }).catch(function () {});
+  };
+  addEventListener('message', function (e) {
+    if (!/^https:\/\/[a-z0-9-]*script\.googleusercontent\.com$/.test(e.origin) || !e.data) return;
+    var frager = e.source, herkunft = e.origin;
+    var info = function (ja) { frager.postMessage({ typ: 'sperre-info', moeglich: ja, an: !!holen('sperre') }, herkunft); };
+    var fertig = function () { frager.postMessage({ typ: 'sperre-geaendert', an: !!holen('sperre') }, herkunft); info(true); };
+    if (e.data.typ === 'sperre-frage') moeglich().then(info);
+    if (e.data.typ === 'sperre-umschalten') {
+      if (holen('sperre')) fenster('Sperre ausschalten?', 'Mit Fingerabdruck / Face ID bestätigen', 'Abbrechen', function () {
+        return pruefen().then(function () { localStorage.removeItem('sperre'); fertig(); });
+      }, function () {});
+      else fenster('Ab dann öffnet sich deine Anmeldung nur noch mit Fingerabdruck oder Face ID. Dafür muss beim Anmelden „Angemeldet bleiben“ angehakt sein.', 'Jetzt einrichten', 'Abbrechen', function () {
+        return einrichten().then(fertig);
+      }, function () {});
+    }
+  });
+})();
 // Push-Benachrichtigungen: nur auf Anfrage der angemeldeten Stempelkarte
 (function () {
   var el = function (id) { return document.getElementById(id); };
