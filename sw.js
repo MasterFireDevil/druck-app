@@ -1,9 +1,19 @@
-// Macht die Seite installierbar; ohne Internet erscheint ein Hinweis.
+// Macht die Seite installierbar. Die Hülle wird gemerkt, damit die Karte auch ohne Internet erscheint.
+var SPEICHER = 'huelle-26', HUELLE = ['./', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('fetch', function (e) {
-  if (e.request.mode !== 'navigate') return;
-  e.respondWith(fetch(e.request).catch(function () {
-    return new Response('<meta charset="utf-8"><p style="font-family:sans-serif;padding:24px">Keine Internetverbindung.</p>',
-      { headers: { 'Content-Type': 'text/html' } });
+  var adresse = new URL(e.request.url);
+  if (e.request.method !== 'GET' || adresse.origin !== location.origin) return;
+  e.respondWith(fetch(e.request).then(function (antwort) {
+    if (antwort.ok) { var kopie = antwort.clone(); caches.open(SPEICHER).then(function (c) { c.put(adresse.pathname, kopie); }); }
+    return antwort;
+  }).catch(function () {
+    return caches.match(adresse.pathname).then(function (treffer) {
+      if (treffer) return treffer;
+      if (e.request.mode !== 'navigate') return Response.error();
+      return caches.match(new URL('./', self.registration.scope).pathname).then(function (h) {
+        return h || new Response('<meta charset="utf-8"><p style="font-family:sans-serif;padding:24px">Keine Internetverbindung.</p>', { headers: { 'Content-Type': 'text/html' } });
+      });
+    });
   }));
 });
 
@@ -27,5 +37,5 @@ self.addEventListener('notificationclick', function (e) {
     return offen ? offen.focus() : self.clients.openWindow('./');
   }));
 });
-self.addEventListener('install', function () { self.skipWaiting(); });
+self.addEventListener('install', function (e) { e.waitUntil(caches.open(SPEICHER).then(function (c) { return c.addAll(HUELLE); })); self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });

@@ -20,11 +20,18 @@ iframe{border:0;width:100%;flex:1;min-height:0}
 #sperre{position:fixed;inset:0;z-index:5;background:#14161a;color:#fff;font:16px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
 #sperre[hidden]{display:none}#sperre button{font:inherit;border:0;border-radius:12px;padding:14px 20px;cursor:pointer;min-width:230px}
 #sok{background:#ff7a1a;color:#111;font-weight:600}#snein{background:transparent;color:#aab}
-#los,#an{background:#ff7a1a;color:#111;font-weight:600}#zu,#nein{background:transparent;color:#aab}</style>
+#los,#an{background:#ff7a1a;color:#111;font-weight:600}#zu,#nein{background:transparent;color:#aab}
+#netz{display:flex;gap:10px;align-items:center;padding:10px 12px;background:#3a2a12;color:#fff;font:14px/1.35 system-ui,sans-serif}#netz[hidden]{display:none}#netz span{flex:1}
+#netz button,#okarte button{font:inherit;border:0;border-radius:10px;padding:10px 14px;cursor:pointer;background:#ff7a1a;color:#111;font-weight:600}
+#okarte{position:fixed;inset:0;z-index:4;background:#14161a;color:#fff;font:16px/1.4 system-ui,sans-serif;overflow:auto;padding:calc(20px + env(safe-area-inset-top)) 20px 28px;text-align:center;box-sizing:border-box}
+#okarte[hidden]{display:none}#okarte img{width:min(72vw,300px);background:#fff;border-radius:14px;padding:8px;image-rendering:pixelated}
+#okarte h1{font-size:20px;margin:4px 0}#ostempel{font-size:42px;font-weight:800;color:#ff7a1a;margin:6px 0}#ostand{color:#aab;font-size:13px}</style>
 </head><body>
 <div id="inst" hidden><span id="txt"></span><button id="los" type="button" hidden>Installieren</button><button id="zu" type="button" aria-label="Hinweis schließen">✕</button></div>
 <div id="push" hidden><span id="ptxt">Bescheid bekommen, wenn sich etwas tut?</span><button id="an" type="button">Benachrichtigen</button><button id="nein" type="button" aria-label="Hinweis schließen">✕</button></div>
 <div id="sperre" hidden role="dialog" aria-modal="true"><p id="stxt"></p><button id="sok" type="button"></button><button id="snein" type="button"></button></div>
+<div id="netz" hidden role="status"><span>Schlechter Empfang?</span><button id="zeigen" type="button">Meine Karte zeigen</button></div>
+<div id="okarte" hidden><h1 id="ofirma"></h1><p id="oname"></p><img id="oqr" alt="QR-Code deiner Karte"><p id="ostempel"></p><p id="ostand"></p><button id="nochmal" type="button">Neu verbinden</button></div>
 <iframe id="app" title="3D-Druck Service" allow="camera; clipboard-write; web-share"></iframe>
 <script>
 var ZIEL = "https://script.google.com/macros/s/AKfycbxABTk2-lOYu9TseEA-gmLQq7PlrLKqdN-8TS3lJ1k2uJ_ZGGwuTMsS_xLjO-sAX8Ka/exec";
@@ -40,6 +47,33 @@ addEventListener('message', function (e) {
     }
   } catch (x) {}
 });
+// Karte ohne Internet: eine einfache Fassung (Name, Nummer, Stempel, fester QR-Code) bleibt auf dem Gerät
+(function () {
+  var el = function (id) { return document.getElementById(id); };
+  var da = false;
+  function karte() { try { return JSON.parse(localStorage.getItem('okarte') || 'null'); } catch (x) { return null; } }
+  function zeige() {
+    var k = karte();
+    if (!k || !/^data:image\/gif;base64,/.test(k.qr)) return false;
+    el('ofirma').textContent = k.firma || '3D-Druck Service'; el('oname').textContent = k.name + ' · ' + k.nummer;
+    el('oqr').src = k.qr; el('ostempel').textContent = k.stempel + ' / ' + k.ziel + ' Stempel';
+    el('ostand').textContent = 'Ohne Internet. Stand vom ' + String(k.stand).split('-').reverse().join('.') + '. Zum Stempeln vorzeigen.';
+    el('okarte').hidden = false; el('netz').hidden = true; return true;
+  }
+  addEventListener('message', function (e) {
+    if (!/^https:\/\/[a-z0-9-]*script\.googleusercontent\.com$/.test(e.origin) || !e.data) return;
+    da = true; if (navigator.onLine) el('netz').hidden = true;
+    if (e.data.typ !== 'karte-offline') return;
+    try { if (e.data.daten) localStorage.setItem('okarte', JSON.stringify(e.data.daten)); else localStorage.removeItem('okarte'); } catch (x) {}
+  });
+  el('zeigen').onclick = zeige;
+  el('nochmal').onclick = function () { location.reload(); };
+  addEventListener('offline', function () { if (karte()) el('netz').hidden = false; });
+  addEventListener('online', function () { if (da) el('netz').hidden = true; });
+  if (!navigator.onLine) zeige();
+  // Lädt die Stempelkarte nach 7 Sekunden noch nicht, die Offline-Karte anbieten
+  setTimeout(function () { if (!da && karte()) el('netz').hidden = false; }, 7000);
+})();
 // Fingerabdruck / Face ID: eine Sperre auf diesem Gerät vor der gemerkten Anmeldung.
 // Die Prüfung macht das Handy selbst; biometrische Daten sieht die App nie.
 (function () {
