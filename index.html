@@ -24,7 +24,9 @@ iframe{border:0;width:100%;flex:1;min-height:0}
 #netz{display:flex;gap:10px;align-items:center;padding:10px 12px;background:#3a2a12;color:#fff;font:14px/1.35 system-ui,sans-serif}#netz[hidden]{display:none}#netz span{flex:1}
 #netz button,#okarte button{font:inherit;border:0;border-radius:10px;padding:10px 14px;cursor:pointer;background:#ff7a1a;color:#111;font-weight:600}
 #okarte{position:fixed;inset:0;z-index:4;background:#14161a;color:#fff;font:16px/1.4 system-ui,sans-serif;overflow:auto;padding:calc(20px + env(safe-area-inset-top)) 20px 28px;text-align:center;box-sizing:border-box}
-#okarte[hidden]{display:none}#okarte img{width:min(72vw,300px);background:#fff;border-radius:14px;padding:8px;image-rendering:pixelated}
+#okarte[hidden]{display:none}#scan{position:fixed;inset:0;z-index:6;background:#000;color:#fff;font:16px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center}
+#scan[hidden]{display:none}#scan video{width:100%;max-width:520px;max-height:70vh;border-radius:16px;object-fit:cover}#scan button{font:inherit;border:0;border-radius:12px;padding:14px 20px;min-width:230px;cursor:pointer;background:#ff7a1a;color:#111;font-weight:600}
+#okarte img{width:min(72vw,300px);background:#fff;border-radius:14px;padding:8px;image-rendering:pixelated}
 #okarte h1{font-size:20px;margin:4px 0}#ostempel{font-size:42px;font-weight:800;color:#ff7a1a;margin:6px 0}#ostand{color:#aab;font-size:13px}</style>
 </head><body>
 <div id="inst" hidden><span id="txt"></span><button id="los" type="button" hidden>Installieren</button><button id="zu" type="button" aria-label="Hinweis schließen">✕</button></div>
@@ -32,10 +34,55 @@ iframe{border:0;width:100%;flex:1;min-height:0}
 <div id="sperre" hidden role="dialog" aria-modal="true"><p id="stxt"></p><button id="sok" type="button"></button><button id="snein" type="button"></button></div>
 <div id="netz" hidden role="status"><span>Schlechter Empfang?</span><button id="zeigen" type="button">Meine Karte zeigen</button></div>
 <div id="okarte" hidden><h1 id="ofirma"></h1><p id="oname"></p><img id="oqr" alt="QR-Code deiner Karte"><p id="ostempel"></p><p id="ostand"></p><button id="nochmal" type="button">Neu verbinden</button></div>
+<div id="scan" hidden role="dialog" aria-modal="true"><p>QR-Code vor die Kamera halten</p><video id="svideo" playsinline muted></video><button id="sab" type="button">Abbrechen</button></div>
 <iframe id="app" title="3D-Druck Service" allow="camera; clipboard-write; web-share"></iframe>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 var ZIEL = "https://script.google.com/macros/s/AKfycbxABTk2-lOYu9TseEA-gmLQq7PlrLKqdN-8TS3lJ1k2uJ_ZGGwuTMsS_xLjO-sAX8Ka/exec";
 document.getElementById('app').src = ZIEL + location.search;   // Einladungslinks werden weitergereicht
+// QR-Scanner: läuft hier in der Hülle, damit die App beim Scannen offen bleibt
+(function () {
+  var el = function (id) { return document.getElementById(id); };
+  var strom = null, uhr = null, ziel = null, herkunft = '', lauf = 0;
+  var leinwand = document.createElement('canvas');
+  function sende(typ, wert) { if (ziel) ziel.postMessage({ typ: typ, wert: wert }, herkunft); }
+  function stopp() {
+    lauf++; clearTimeout(uhr);
+    if (strom) strom.getTracks().forEach(function (t) { t.stop(); });
+    strom = null; el('svideo').srcObject = null; el('scan').hidden = true;
+  }
+  function suche(meins) {
+    if (meins !== lauf) return;
+    var v = el('svideo');
+    if (v.videoWidth) {
+      var f = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight));
+      leinwand.width = v.videoWidth * f; leinwand.height = v.videoHeight * f;
+      var x = leinwand.getContext('2d', { willReadFrequently: true });
+      x.drawImage(v, 0, 0, leinwand.width, leinwand.height);
+      var t = jsQR(x.getImageData(0, 0, leinwand.width, leinwand.height).data, leinwand.width, leinwand.height);
+      if (t && t.data) { stopp(); if (navigator.vibrate) navigator.vibrate(80); return sende('scan-ergebnis', t.data); }
+    }
+    uhr = setTimeout(function () { suche(meins); }, 150);
+  }
+  function starte() {
+    stopp();
+    var meins = lauf;
+    el('scan').hidden = false;
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then(function (s) {
+      if (meins !== lauf) return s.getTracks().forEach(function (t) { t.stop(); });
+      strom = s; el('svideo').srcObject = s; el('svideo').play(); suche(meins);
+    }).catch(function () { if (meins !== lauf) return; stopp(); sende('scan-fehler'); });
+  }
+  addEventListener('message', function (e) {
+    if (!/^https:\/\/[a-z0-9-]*script\.googleusercontent\.com$/.test(e.origin) || !e.data) return;
+    if (e.data.typ !== 'scan-frage' && e.data.typ !== 'scan-start') return;
+    ziel = e.source; herkunft = e.origin;
+    if (!window.jsQR || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    if (e.data.typ === 'scan-frage') sende('scan-kann'); else starte();
+  });
+  el('sab').onclick = function () { stopp(); sende('scan-ende'); };
+  document.addEventListener('visibilitychange', function () { if (document.hidden && !el('scan').hidden) { stopp(); sende('scan-ende'); } });
+})();
 // "Angemeldet bleiben": nur für die Stempelkarte im Rahmen speichern und zurückgeben
 addEventListener('message', function (e) {
   if (!/^https:\/\/[a-z0-9-]*script\.googleusercontent\.com$/.test(e.origin) || !e.data) return;
